@@ -1,0 +1,101 @@
+# MergeLease (`merge-lease`) v1.0.0
+
+**Multi-Agent Symbol Lock, AST Blast-Radius, Pre-Merge Semantic Conflict Detector & Structured Handoff MCP Server**
+
+Pure Python 3.9+ standard library. Zero external dependencies. Local-first SQLite WAL.
+
+When 2–6 AI coding agents (Cursor, Claude Code, Codex, local Ollama) work in parallel across git worktrees, naive JSON lockfiles corrupt under concurrency, deadlock when an agent crashes, and miss the hardest failure mode of all: **changes that `git merge` cleanly auto-merges textually while silently breaking callers in another worktree.**
+
+MergeLease gives every agent an editor-agnostic MCP coordination layer:
+
+1. **Crash-Proof Atomic SQLite WAL Leasing (`claim_scope`, `heartbeat_lease`, `release_scope`, `list_leases`):**
+   - `WAL` mode + explicit `BEGIN IMMEDIATE` transactions + monotonic `fencing_token` + automatic heartbeat TTL reaping so crashed agents never deadlock the team.
+   - Symbol-level locking (`file.py::ClassName.method`) lets two agents safely edit disjoint functions in the same file while blocking overlapping edits (`MC001`).
+   - Strict path traversal and symlink escape rejection outside `repo_root`.
+2. **AST Symbol & Import-Graph Blast Radius (`compute_blast_radius`):**
+   - Python `ast` + deterministic pure-stdlib JS/TS (`.js/.jsx/.ts/.tsx/.mjs/.cjs`) extractor for exported functions, classes, methods, interfaces, types, full parameter signatures, and import/caller edges.
+   - Warns immediately (`MC004`) when another active agent holds a direct import neighbor.
+3. **Pre-Merge Semantic Conflict Detector (`check_semantic_conflicts`):**
+   - Discovers active git worktrees (`git worktree list --porcelain`) and checks 5 high-precision rules before merge:
+     - `MC001` (high): Direct overlapping file/symbol collision across worktrees or leases.
+     - `MC002` (high): Removed or renamed exported symbol still imported/called in another worktree or repo callers.
+     - `MC003` (high): Backward-incompatible function/method signature change (added required param, removed param, renamed/reordered param, removed `*args`/`**kwargs`) with active callers.
+     - `MC004` (medium): Blast-radius dependency overlap between concurrent worktrees.
+     - `MC005` (high): Stale/expired lease (crashed agent) or fencing-token violation.
+   - Outputs structured JSON, idempotent PR Markdown (`<!-- merge-lease-report -->`), and valid **SARIF 2.1.0**.
+4. **Compact Structured Agent Handoff Bus (`publish_handoff`, `read_handoff`):**
+   - Persists ~140–300 token structured handoff briefs in SQLite so Agent B picks up from Agent A without re-reading tens of thousands of tokens of raw source files.
+5. **60-Second Drop-In Setup (`merge-lease init`):**
+   - Scaffolds MCP configs for Cursor and Claude Code, coordination rules (`.cursor/rules/merge-lease.mdc`, `CLAUDE_MERGE_LEASE.md`, `CODEX_PROMPT.md`), and a fork-safe GitHub Actions workflow (`ci-templates/merge-lease.yml`).
+
+## Quick Start
+
+```bash
+# Install from wheel
+# Install from source (GitHub clone or extracted release zip)
+pip install --no-deps .
+
+# Or install the wheel included in the release zip
+pip install wheels/merge_lease-1.0.0-py3-none-any.whl
+
+# Run the zero-config 2-agent git worktree demo
+merge-lease demo
+
+# Scaffold Cursor, Claude Code, Codex, and CI configs in 1 command
+merge-lease init --repo .
+```
+
+## CLI Subcommands (`merge-lease`)
+
+| Subcommand | Description |
+| --- | --- |
+| `claim` | Atomically claim a file/symbol scope lease with fencing token & blast-radius check |
+| `heartbeat` / `renew` | Extend an active lease TTL (never shortens it) and verify fencing token |
+| `release` | Release an active lease |
+| `force-release` | Operator override: release a lease held by a crashed/abandoned agent (`--by`, `--reason`) |
+| `reclaim` | Take over an expired lease's scope with a new fencing token (`--force` for a still-active lease whose agent crashed) |
+| `doctor` | Check Python, git, coordination root, lease DB/WAL, expiring leases, gitignore, and MCP entry point |
+| `status` | List active (or all) leases after reaping expired ones |
+| `blast-radius` | Compute Python AST / JS-TS direct & transitive importers and symbol callers |
+| `check-conflicts` | Run `MC001`–`MC005` across git worktrees (JSON, Markdown, SARIF 2.1.0) |
+| `handoff-publish` | Publish a compact structured handoff brief |
+| `handoff-read` | Read handoff brief(s) by ID, target agent, or latest |
+| `init` | Scaffold MCP configs, agent rules, and CI workflow template |
+| `demo` | Run self-contained 2-agent git worktree demo |
+| `mcp` | Start the stdio JSON-RPC 2.0 MCP server |
+
+Exit codes: `0` clean/granted, `1` conflict/blocked, `2` CLI/config/input error.
+
+## MCP Server (`merge-lease-mcp`)
+
+Supports both `Content-Length` framing (any header order, strict bounds validation) and NDJSON framing over stdio with 10 tools:
+- `claim_scope`
+- `heartbeat_lease`
+- `force_release_lease`
+- `reclaim_scope`
+- `release_scope`
+- `list_leases`
+- `compute_blast_radius`
+- `check_semantic_conflicts`
+- `publish_handoff`
+- `read_handoff`
+
+## Audit Hardening (skeptical-developer review)
+
+- **Crashed agents:** expired leases are reaped automatically inside the same `BEGIN IMMEDIATE` transaction as every claim. If a crashed agent still holds an unexpired lease, a human or CI can run `merge-lease force-release --lease-id <id> --by <operator>` or `merge-lease reclaim --lease-id <id> --agent <new> --force`; the old fencing token then fails verification (`MC005`). Agents on long tasks call `heartbeat`/`renew`, which never shortens the remaining TTL. Retrying a claim you already hold renews it instead of creating a duplicate lease.
+- **One lease DB per repository:** `--repo` may point at a subdirectory or a linked worktree; leases are stored in the main working tree's `.merge-lease/leases.db`, so agents in different worktrees see each other's leases.
+- **Worktree edge cases:** renames report both old and new paths, binary and non-UTF-8 files no longer crash the check, non-ASCII paths are read NUL-delimited, and detached HEADs get distinct labels.
+- **Languages:** Python (constants, type aliases, guarded definitions, nested classes), JS/TS (arrows with or without parentheses, generators, enums, consts, class methods, interfaces/types, re-exports) with per-symbol change detection so disjoint edits in one file do not raise `MC001`, plus best-effort declarations for Go, Rust, Java, Ruby and similar languages.
+- **Actionable conflicts:** a denied claim names the holder, lease, fencing token, overlapping symbols, when the lease expires, and a remediation. Over MCP a denied claim returns `isError: true` with `structuredContent` intact. Both `Content-Length` and NDJSON framing are supported.
+- **Onboarding:** `merge-lease doctor` verifies the setup; `merge-lease init` also writes `.merge-lease/.gitignore`.
+
+## Real-World OSS Benchmark
+
+Benchmarked on **`pallets/click`** (`fb0a8e1`, 145 source files, real `git worktree` checkouts) across 20 labeled multi-agent scenarios:
+- **Clean parallel worktrees (6/6):** **0.0% false positives**
+- **Semantic conflicts & lease violations (14/14):** **1.0000 Precision, 1.0000 Recall, 1.0000 F1** (20/20 exact rule matches, 20/20 valid SARIF 2.1.0)
+- **Silent `git merge` breakages caught pre-merge:** **8/8 (100%)** — cases where `git merge-tree` cleanly auto-merged textually while silently breaking callers
+- **SQLite WAL 16-process OS contention stress test:** 80 concurrent claims (5 rounds × 16 processes), **0 errors**, strictly 1 winner/round, `1.58 ms` p50 / `8.74 ms` p95 claim latency
+- **Handoff token efficiency:** `143` tokens vs `57,215` raw changed-file tokens (**99.75% reduction**)
+
+See [BENCHMARK_OSS.md](BENCHMARK_OSS.md) for full reproducible methodology and per-scenario results.

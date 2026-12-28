@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "merge-lease"
+version = "1.0.0"
+description = "Multi-agent symbol lock, AST blast-radius, pre-merge semantic conflict detector, and structured handoff MCP server"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [
+    { name = "Jon Meitz" },
+]
+keywords = ["mcp", "multi-agent", "ai-agents", "git-worktree", "ast", "code-conflicts", "developer-tools"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Version Control :: Git",
+]
+
+[project.scripts]
+merge-lease = "merge_lease.cli:main"
+merge-lease-mcp = "merge_lease.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["merge_lease*"]
