@@ -1,19 +1,30 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = [
+    "setuptools>=77.0",
+]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "merge-lease"
-version = "1.0.0"
+version = "1.0.1"
 description = "Multi-agent symbol lock, AST blast-radius, pre-merge semantic conflict detector, and structured handoff MCP server"
-readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = [
+    "LICENSE",
+]
 requires-python = ">=3.9"
 authors = [
     { name = "Jon Meitz" },
 ]
-keywords = ["mcp", "multi-agent", "ai-agents", "git-worktree", "ast", "code-conflicts", "developer-tools"]
+keywords = [
+    "mcp",
+    "multi-agent",
+    "ai-agents",
+    "git-worktree",
+    "ast",
+    "code-conflicts",
+    "developer-tools",
+]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
@@ -24,12 +35,33 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Version Control :: Git",
+    "Environment :: Console",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
 ]
+dependencies = [
+]
+
+[project.readme]
+file = "README.md"
+content-type = "text/markdown"
 
 [project.scripts]
 merge-lease = "merge_lease.cli:main"
 merge-lease-mcp = "merge_lease.mcp_server:main"
 
+[project.urls]
+Homepage = "https://github.com/jmeitz-claw/merge-lease"
+Repository = "https://github.com/jmeitz-claw/merge-lease"
+Source = "https://github.com/jmeitz-claw/merge-lease"
+Issues = "https://github.com/jmeitz-claw/merge-lease/issues"
+Changelog = "https://github.com/jmeitz-claw/merge-lease/blob/main/CHANGELOG.md"
+Gumroad = "https://meitzcraft7.gumroad.com/l/kzzui"
+
 [tool.setuptools.packages.find]
-where = ["."]
-include = ["merge_lease*"]
+where = [
+    ".",
+]
+include = [
+    "merge_lease*",
+]

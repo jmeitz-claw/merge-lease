@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 from merge_lease.store import LeaseStore, PathSecurityError
 from merge_lease.symbols import (

@@ -172,7 +172,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if args.as_json:
                 _print_json(res)
             else:
-                print("MergeLease v1.0.0 — Zero-Config Multi-Agent Demo")
+                print("MergeLease v1.0.1 — Zero-Config Multi-Agent Demo")
                 print(f"  1. Agent A claim: granted={res['step_1_claim_a_granted']} (token={res['step_1_fencing_token']})")
                 print(f"  2. Agent B overlapping claim: granted={res['step_2_overlapping_claim_b_granted']} (blocked by {res['step_2_conflict_rules']})")
                 print(f"  3. Agent B neighbor claim: granted={res['step_3_neighbor_claim_b_granted']} (warnings={res['step_3_blast_radius_warnings']})")

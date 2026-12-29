@@ -93,8 +93,7 @@ def _ci_workflow_yml() -> str:
         "        with:\n"
         '          python-version: "3.12"\n\n'
         "      - name: Install MergeLease\n"
-        "        # Planned switch after our PyPI release: pip install merge-lease\n"
-        "        run: pip install \"git+https://github.com/jmeitz-claw/merge-lease@v1.0.0\"\n\n"
+        "        run: pip install merge-lease\n\n"
         "      - name: Run pre-merge semantic conflict check\n"
         "        run: |\n"
         "          merge-lease check-conflicts \\\n"

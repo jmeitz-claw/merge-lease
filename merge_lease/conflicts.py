@@ -795,7 +795,7 @@ def render_sarif_report(report: Dict[str, Any]) -> Dict[str, Any]:
                 "tool": {
                     "driver": {
                         "name": "MergeLease",
-                        "version": "1.0.0",
+                        "version": "1.0.1",
                         "informationUri": "https://github.com/jmeitz-claw/merge-lease",
                         "rules": rules,
                     }

@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.1] - 2026-12-28
+
+- Published to PyPI as `merge-lease`.
+- `init` and the CI template now generate `pip install merge-lease`, replacing the incorrect install command in the previous tagged release.
+
 ## [1.0.0] - 2026-12-28 — skeptical-developer audit hardening
 ### Fixed
 - **Rename blind spot:** `check-conflicts` now uses rename-aware `git diff --name-status -M -z`, so a rename in one worktree plus an edit of the old path in another worktree is reported (`MC001`/`MC002`) instead of passing silently.
