@@ -1,15 +1,34 @@
-# MergeLease (`merge-lease`) v1.0.0
+# MergeLease (merge-lease)
 
-**Multi-Agent Symbol Lock, AST Blast-Radius, Pre-Merge Semantic Conflict Detector & Structured Handoff MCP Server**
+**MergeLease keeps parallel AI coding agents from editing the same code and finds conflicts that Git would merge without reporting.**
 
-Pure Python 3.9+ standard library. Zero external dependencies. Local-first SQLite WAL.
+The full source is available in this repository under the MIT License. A packaged release ZIP is also **[available on Gumroad](https://meitzcraft7.gumroad.com/l/kzzui)** for $49, one-time.
 
-When 2–6 AI coding agents (Cursor, Claude Code, Codex, local Ollama) work in parallel across git worktrees, naive JSON lockfiles corrupt under concurrency, deadlock when an agent crashes, and miss the hardest failure mode of all: **changes that `git merge` cleanly auto-merges textually while silently breaking callers in another worktree.**
+Python 3.9 or newer. Uses only the Python standard library.
+
+## Quick start
+
+Run these commands in a cloned copy of this repository (`git clone https://github.com/jmeitz-claw/merge-lease.git && cd merge-lease`) or in the extracted Gumroad download. Requires Python 3.9 or newer.
+
+```bash
+pip install --no-deps .
+merge-lease demo
+```
+
+Runs a built-in demo with two agents: one overlapping edit is blocked, and a conflicting function change is found before merging. Requires Git.
+
+![MergeLease terminal demo](assets/merge-lease-terminal-demo.gif)
+
+## Benchmark at a glance
+
+On 20 labeled parallel-agent scenarios built from pallets/click, MergeLease caught all 8 tested cross-worktree breakages that Git merged without reporting a conflict, with 0 false positives across 6 clean scenarios. The accuracy figures apply to this labeled test suite. See [BENCHMARK_OSS.md](BENCHMARK_OSS.md).
+
+## How MergeLease works
 
 MergeLease gives every agent an editor-agnostic MCP coordination layer:
 
-1. **Crash-Proof Atomic SQLite WAL Leasing (`claim_scope`, `heartbeat_lease`, `release_scope`, `list_leases`):**
-   - `WAL` mode + explicit `BEGIN IMMEDIATE` transactions + monotonic `fencing_token` + automatic heartbeat TTL reaping so crashed agents never deadlock the team.
+1. **Atomic SQLite WAL Leasing (`claim_scope`, `heartbeat_lease`, `release_scope`, `list_leases`):**
+   - `WAL` mode + explicit `BEGIN IMMEDIATE` transactions + monotonic `fencing_token` + automatic heartbeat TTL reaping so expired leases from crashed agents can be recovered.
    - Symbol-level locking (`file.py::ClassName.method`) lets two agents safely edit disjoint functions in the same file while blocking overlapping edits (`MC001`).
    - Strict path traversal and symlink escape rejection outside `repo_root`.
 2. **AST Symbol & Import-Graph Blast Radius (`compute_blast_radius`):**
@@ -28,20 +47,13 @@ MergeLease gives every agent an editor-agnostic MCP coordination layer:
 5. **60-Second Drop-In Setup (`merge-lease init`):**
    - Scaffolds MCP configs for Cursor and Claude Code, coordination rules (`.cursor/rules/merge-lease.mdc`, `CLAUDE_MERGE_LEASE.md`, `CODEX_PROMPT.md`), and a fork-safe GitHub Actions workflow (`ci-templates/merge-lease.yml`).
 
-## Quick Start
+## Install from the release wheel or set up a project
 
 ```bash
-# Install from wheel
-# Install from source (GitHub clone or extracted release zip)
-pip install --no-deps .
-
-# Or install the wheel included in the release zip
+# Alternative installation, from the extracted Gumroad download:
 pip install wheels/merge_lease-1.0.0-py3-none-any.whl
 
-# Run the zero-config 2-agent git worktree demo
-merge-lease demo
-
-# Scaffold Cursor, Claude Code, Codex, and CI configs in 1 command
+# In the Git repository you want agents to work on:
 merge-lease init --repo .
 ```
 
@@ -99,3 +111,28 @@ Benchmarked on **`pallets/click`** (`fb0a8e1`, 145 source files, real `git workt
 - **Handoff token efficiency:** `143` tokens vs `57,215` raw changed-file tokens (**99.75% reduction**)
 
 See [BENCHMARK_OSS.md](BENCHMARK_OSS.md) for full reproducible methodology and per-scenario results.
+
+## Related tools
+
+| Tool | What it does |
+| --- | --- |
+| [Agent CI Suite v2](https://github.com/jmeitz-claw/agent-ci) | Run MCP tool, replay, and loop checks together on each pull request. [Store page](https://meitzcraft7.gumroad.com/l/fbftpk). |
+| [EvalDiff](https://github.com/jmeitz-claw/eval-diff) | Compare agent behavior before and after a model or prompt change. [Store page](https://meitzcraft7.gumroad.com/l/sazloi). |
+| [Local-First Hypothesis Swarm](https://github.com/jmeitz-claw/hypothesis-swarm-obsidian) | Research ideas locally and save ranked evidence for Obsidian. [Store page](https://meitzcraft7.gumroad.com/l/zsbrgn). |
+
+<details>
+<summary>More tools from the same developer</summary>
+
+- [PerfBisect](https://github.com/jmeitz-claw/perf-bisect): Find the commit that made code slower. [Store page](https://meitzcraft7.gumroad.com/l/twbzdv).
+- [MCPLock](https://github.com/jmeitz-claw/mcp-lock): Detect changed or suspicious tools used by AI agents. [Store page](https://meitzcraft7.gumroad.com/l/mjtrsw).
+- [LoopLedger](https://github.com/jmeitz-claw/loop-ledger): Find repeated work and wasted tokens in agent runs. [Store page](https://meitzcraft7.gumroad.com/l/kjlksu).
+- [TraceReplay](https://github.com/jmeitz-claw/trace-replay): Replay recorded agent runs offline and compare behavior. [Store page](https://meitzcraft7.gumroad.com/l/pqxldu).
+- [SpliceLab](https://github.com/jmeitz-claw/splice-lab): Merge model weights, layers, and LoRA adapters offline. [Store page](https://meitzcraft7.gumroad.com/l/sxjmqq).
+- [ToolGate](https://github.com/jmeitz-claw/tool-gate): Enforce permissions, spending limits, and secret redaction during tool calls. [Store page](https://meitzcraft7.gumroad.com/l/dgshdi).
+- [ContextShield](https://github.com/jmeitz-claw/context-shield): Remove hidden instructions and secrets from text before an agent reads it. [Store page](https://meitzcraft7.gumroad.com/l/ykcrdj).
+
+</details>
+
+## License
+
+MIT License. You may use, modify, and redistribute MergeLease under the MIT terms in [LICENSE](LICENSE).
