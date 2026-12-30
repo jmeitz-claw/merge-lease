@@ -2,7 +2,7 @@
 
 **MergeLease keeps parallel AI coding agents from editing the same code and finds conflicts that Git would merge without reporting.**
 
-The full source is available in this repository under the MIT License. A packaged release ZIP is also **[available on Gumroad](https://meitzcraft7.gumroad.com/l/kzzui)** for $49, one-time.
+The full source is available in this repository under the MIT License. A packaged release ZIP is also **[available on Gumroad](https://meitzcraft7.gumroad.com/l/kzzui)** for a pay-what-you-want price starting at $9 (suggested $19), one-time.
 
 Python 3.9 or newer. Uses only the Python standard library.
 
