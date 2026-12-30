@@ -1,13 +1,8 @@
-import json
 import os
-import shutil
 import sqlite3
 import subprocess
-import sys
 import tempfile
-import time
 import unittest
-import zipfile
 from pathlib import Path
 
 from merge_lease.store import LeaseStore, StoreEmptiedError, read_hw_ref

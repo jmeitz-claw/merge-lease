@@ -143,25 +143,11 @@ def run_doctor(repo: str | Path = ".", db_path: Optional[str | Path] = None) -> 
                     "lease_db_ignored",
                     "warn",
                     "lease database is not ignored by git",
-                    "Run 'merge-lease init' (writes .merge-lease/.gitignore) or add .merge-lease/ to .gitignore.",
+                    "Add .merge-lease/ to .gitignore.",
                 )
             )
     except (OSError, sqlite3.Error) as exc:
         checks.append(_check("lease_database", "fail", f"cannot open lease database: {exc}"))
-
-    mcp_bin = shutil.which("merge-lease-mcp")
-    if not mcp_bin:
-        sibling = Path(sys.prefix) / ("Scripts" if sys.platform == "win32" else "bin") / "merge-lease-mcp"
-        if sibling.exists():
-            mcp_bin = str(sibling)
-    checks.append(
-        _check(
-            "mcp_entrypoint",
-            "ok" if mcp_bin else "warn",
-            mcp_bin or "merge-lease-mcp not on PATH (python -m merge_lease.mcp_server still works)",
-            "" if mcp_bin else "Install the wheel so the merge-lease-mcp console script is on PATH.",
-        )
-    )
 
     status = "ok"
     if any(c["status"] == "fail" for c in checks):

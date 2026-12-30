@@ -2,43 +2,19 @@
 
 from __future__ import annotations
 
-import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
-from merge_lease import __version__
 from merge_lease.cli import main as cli_main
-from merge_lease.conflicts import (
-    REPORT_MARKER,
-    check_semantic_conflicts,
-    render_markdown_report,
-    render_sarif_report,
-)
-from merge_lease.demo import run_demo
-from merge_lease.handoff import publish_handoff, read_handoff
-from merge_lease.init_gen import scaffold_init_files
-from merge_lease.mcp_server import (
-    MAX_MESSAGE_BYTES,
-    TOOLS,
-    FramingError,
-    MergeLeaseMCPServer,
-    read_frame,
-    run_stdio_server,
-)
+from merge_lease.conflicts import check_semantic_conflicts
 from merge_lease.store import LeaseStore, PathSecurityError, normalize_repo_path
-from merge_lease.symbols import (
-    analyze_source,
-    build_repo_graph,
-    compare_signatures,
-    compute_blast_radius,
-)
+from merge_lease.symbols import analyze_source, compare_signatures, compute_blast_radius
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -353,55 +329,6 @@ class TestWorktreeSemanticConflicts(unittest.TestCase):
         self.assertEqual(rep["status"], "pass")
         self.assertEqual(rep["findings"], [])
 
-    def test_mc001_mc002_mc003_mc004_mc005_and_sarif_markdown(self) -> None:
-        # MC003 + MC004: wt_a breaks price() signature; wt_b edits app.py (imports core.py)
-        (self.wt_a / "core.py").write_text(
-            "def price(amount: float, currency: str, tax: float = 0.05) -> float:\n"
-            "    return amount * (1.0 + tax)\n\n"
-            "def independent_a() -> str:\n    return 'a'\n\n"
-            "def independent_b() -> str:\n    return 'b'\n",
-            encoding="utf-8",
-        )
-        (self.wt_b / "app.py").write_text(
-            "from core import price\n\ndef run() -> float:\n    return price(200.0)\n",
-            encoding="utf-8",
-        )
-        # Also create an expired lease for wt_a/core.py -> MC005
-        store = LeaseStore(self.repo)
-        store.claim_scope(
-            agent_id="crashed-agent",
-            files=["core.py"],
-            worktree=str(self.wt_a),
-            ttl_sec=1.0,
-            now=time.time() - 100.0,
-        )
-
-        rep = check_semantic_conflicts(self.repo, [self.wt_a, self.wt_b], base_ref="main")
-        rules = {f["rule_id"] for f in rep["findings"]}
-        self.assertEqual(rep["status"], "fail")
-        self.assertIn("MC003", rules)
-        self.assertIn("MC004", rules)
-        self.assertIn("MC005", rules)
-
-        # Validate Markdown & SARIF 2.1.0
-        md = render_markdown_report(rep)
-        self.assertIn(REPORT_MARKER, md)
-        self.assertIn("MC003", md)
-
-        sarif = render_sarif_report(rep)
-        self.assertEqual(sarif["version"], "2.1.0")
-        self.assertEqual(len(sarif["runs"]), 1)
-        self.assertEqual(sarif["runs"][0]["tool"]["driver"]["name"], "MergeLease")
-        self.assertEqual(len(sarif["runs"][0]["tool"]["driver"]["rules"]), 5)
-        self.assertGreaterEqual(len(sarif["runs"][0]["results"]), 3)
-
-        # MC002: remove exported symbol price()
-        (self.wt_a / "core.py").write_text(
-            "def compute_new(amount: float) -> float:\n    return amount\n",
-            encoding="utf-8",
-        )
-        rep2 = check_semantic_conflicts(self.repo, [self.wt_a, self.wt_b], base_ref="main")
-        self.assertIn("MC002", {f["rule_id"] for f in rep2["findings"]})
 
 
 class TestHandoffInitDemoCLIAndMCP(unittest.TestCase):
@@ -414,36 +341,6 @@ class TestHandoffInitDemoCLIAndMCP(unittest.TestCase):
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_handoff_compact_and_init_and_demo(self) -> None:
-        pub = publish_handoff(
-            repo_root=self.repo,
-            from_agent="claude-code",
-            to_agent="cursor-agent",
-            summary="Implemented greet validation",
-            changed_files=["svc.py"],
-            changed_symbols=["svc.py::greet"],
-            open_assumptions=["Empty names return guest"],
-            verification_evidence=["unittest passed 12/12"],
-            next_actions=["Wire greet into CLI"],
-        )
-        self.assertLess(pub["estimated_tokens"], 250)
-        got = read_handoff(self.repo, to_agent="cursor-agent")
-        self.assertEqual(got["count"], 1)
-        self.assertIn("HANDOFF", got["handoffs"][0]["compact_text"])
-
-        init1 = scaffold_init_files(self.repo)
-        self.assertEqual(len(init1["created"]), 7)
-        self.assertEqual(init1["skipped"], [])
-        init2 = scaffold_init_files(self.repo)
-        self.assertEqual(init2["created"], [])
-        self.assertEqual(len(init2["skipped"]), 7)
-
-        demo = run_demo()
-        self.assertEqual(demo["demo_status"], "ok")
-        self.assertTrue(demo["step_1_claim_a_granted"])
-        self.assertFalse(demo["step_2_overlapping_claim_b_granted"])
-        self.assertEqual(demo["step_4_pre_merge_status"], "fail")
-        self.assertIn("MC003", demo["step_4_detected_rules"])
 
     def test_cli_exit_codes(self) -> None:
         self.assertEqual(cli_main(["demo", "--json"]), 0)
@@ -462,72 +359,6 @@ class TestHandoffInitDemoCLIAndMCP(unittest.TestCase):
             2,
         )
 
-    def test_mcp_dual_framing_header_order_bounds_and_8_tools(self) -> None:
-        # 1. Reversed header order (Content-Type before Content-Length, mixed case)
-        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}).encode("utf-8")
-        frame = f"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\ncontent-length: {len(body)}\r\n\r\n".encode("ascii") + body
-        # 2. NDJSON message right after
-        ndjson = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).encode("utf-8") + b"\n"
-        # 3. Unknown method
-        unknown = json.dumps({"jsonrpc": "2.0", "id": 3, "method": "nope/method"}).encode("utf-8") + b"\n"
-
-        out = io.BytesIO()
-        run_stdio_server(default_repo=str(self.repo), in_stream=io.BytesIO(frame + ndjson + unknown), out_stream=out)
-        out.seek(0)
-
-        p1, m1 = read_frame(out)
-        self.assertEqual(m1, "lsp")
-        r1 = json.loads(p1.decode("utf-8"))
-        self.assertEqual(r1["result"]["serverInfo"]["version"], __version__)
-
-        p2, m2 = read_frame(out)
-        self.assertEqual(m2, "ndjson")
-        r2 = json.loads(p2.decode("utf-8"))
-        self.assertEqual(len(r2["result"]["tools"]), 11)
-        self.assertEqual({t["name"] for t in r2["result"]["tools"]}, {t["name"] for t in TOOLS})
-
-        p3, _ = read_frame(out)
-        r3 = json.loads(p3.decode("utf-8"))
-        self.assertEqual(r3["error"]["code"], -32601)
-
-        # Bounds checks on read_frame
-        for bad_hdr in [
-            b"Content-Length: -5\r\n\r\n",
-            f"Content-Length: {MAX_MESSAGE_BYTES + 1}\r\n\r\n".encode("ascii"),
-            b"Content-Length: abc\r\n\r\n",
-            b"X-Other: 1\r\n\r\n",
-        ]:
-            with self.assertRaises(FramingError):
-                read_frame(io.BytesIO(bad_hdr))
-
-        # Full round-trip tool calls in-process
-        srv = MergeLeaseMCPServer(default_repo=str(self.repo))
-        c1 = srv.handle_message({
-            "jsonrpc": "2.0", "id": 10, "method": "tools/call",
-            "params": {"name": "claim_scope", "arguments": {"agent_id": "mcp-a", "files": ["svc.py"]}},
-        })
-        self.assertFalse(c1["result"]["isError"])
-        lid = c1["result"]["structuredContent"]["lease"]["lease_id"]
-        tok = c1["result"]["structuredContent"]["fencing_token"]
-
-        hb = srv.handle_message({
-            "jsonrpc": "2.0", "id": 11, "method": "tools/call",
-            "params": {"name": "heartbeat_lease", "arguments": {"lease_id": lid, "agent_id": "mcp-a", "fencing_token": tok}},
-        })
-        self.assertTrue(hb["result"]["structuredContent"]["ok"])
-
-        # Path traversal via MCP returns isError=True
-        evil = srv.handle_message({
-            "jsonrpc": "2.0", "id": 12, "method": "tools/call",
-            "params": {"name": "claim_scope", "arguments": {"agent_id": "mcp-x", "files": ["../escape.py"]}},
-        })
-        self.assertTrue(evil["result"]["isError"])
-
-        rel = srv.handle_message({
-            "jsonrpc": "2.0", "id": 13, "method": "tools/call",
-            "params": {"name": "release_scope", "arguments": {"lease_id": lid, "agent_id": "mcp-a", "fencing_token": tok}},
-        })
-        self.assertTrue(rel["result"]["structuredContent"]["ok"])
 
 
 
@@ -657,44 +488,6 @@ class TestAdversarialHardening(unittest.TestCase):
         self.assertIn("MC003", rules)
         self.assertIn("MC004", rules)
 
-    def test_mcp_zero_length_malformed_json_notification_and_all_8_tools(self) -> None:
-        (self.repo / "a.py").write_text("def f(x: int) -> int:\n    return x\n", encoding="utf-8")
-        _git(self.repo, "add", ".")
-        _git(self.repo, "commit", "-m", "base")
-
-        with self.assertRaises(FramingError):
-            read_frame(io.BytesIO(b"Content-Length: 0\r\n\r\n"))
-
-        # Malformed JSON + notification (no reply) + ping
-        stream_in = io.BytesIO(
-            b"{not valid json\n"
-            + json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode("utf-8")
-            + b"\n"
-            + json.dumps({"jsonrpc": "2.0", "id": 99, "method": "ping"}).encode("utf-8")
-            + b"\n"
-        )
-        stream_out = io.BytesIO()
-        run_stdio_server(default_repo=str(self.repo), in_stream=stream_in, out_stream=stream_out)
-        stream_out.seek(0)
-        p1, _ = read_frame(stream_out)
-        self.assertEqual(json.loads(p1.decode("utf-8"))["error"]["code"], -32700)
-        p2, _ = read_frame(stream_out)
-        self.assertEqual(json.loads(p2.decode("utf-8"))["id"], 99)
-
-        # Exercise remaining MCP tools: list_leases, compute_blast_radius, check_semantic_conflicts, publish_handoff, read_handoff
-        srv = MergeLeaseMCPServer(default_repo=str(self.repo))
-        for idx, (tname, targs) in enumerate([
-            ("list_leases", {}),
-            ("compute_blast_radius", {"files": ["a.py"]}),
-            ("check_semantic_conflicts", {}),
-            ("publish_handoff", {"from_agent": "a1", "to_agent": "a2", "summary": "done", "changed_files": ["a.py"]}),
-            ("read_handoff", {"to_agent": "a2"}),
-        ], start=20):
-            resp = srv.handle_message({
-                "jsonrpc": "2.0", "id": idx, "method": "tools/call",
-                "params": {"name": tname, "arguments": targs},
-            })
-            self.assertFalse(resp["result"]["isError"], f"Tool {tname} failed: {resp}")
 
     def test_monotonic_fencing_tokens_across_rounds(self) -> None:
         (self.repo / "f.py").write_text("x = 1\n", encoding="utf-8")

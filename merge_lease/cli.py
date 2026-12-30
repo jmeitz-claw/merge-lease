@@ -5,20 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from pathlib import Path
-from typing import Any, List, Optional, Sequence
+from typing import Any, Optional, Sequence
 
 from merge_lease import __version__
-from merge_lease.conflicts import (
-    check_semantic_conflicts,
-    render_markdown_report,
-    render_sarif_report,
-)
+from merge_lease.conflicts import check_semantic_conflicts
 from merge_lease.demo import run_demo
 from merge_lease.doctor import run_doctor
-from merge_lease.handoff import publish_handoff, read_handoff
-from merge_lease.init_gen import scaffold_init_files
-from merge_lease.mcp_server import run_stdio_server
 from merge_lease.store import LeaseError, LeaseStore, PathSecurityError
 from merge_lease.symbols import compute_blast_radius
 
@@ -30,7 +22,7 @@ def _print_json(data: Any) -> None:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="merge-lease",
-        description="Multi-Agent Symbol Lock, Semantic Conflict & Handoff CLI",
+        description="Multi-Agent Symbol Lock & Semantic Conflict CLI (Lite)",
     )
     parser.add_argument("--version", action="version", version=f"merge-lease {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -116,34 +108,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default="high",
         help="Minimum severity that causes exit code 1",
     )
-    p_cc.add_argument("--markdown", default=None, help="Write Markdown report to file path")
-    p_cc.add_argument("--sarif", default=None, help="Write SARIF 2.1.0 report to file path")
 
-    # handoff-publish
-    p_hp = sub.add_parser("handoff-publish", help="Publish a compact structured handoff")
-    add_common(p_hp)
-    p_hp.add_argument("--from-agent", required=True)
-    p_hp.add_argument("--to-agent", required=True)
-    p_hp.add_argument("--summary", required=True)
-    p_hp.add_argument("--changed-files", nargs="*", default=[])
-    p_hp.add_argument("--changed-symbols", nargs="*", default=[])
-    p_hp.add_argument("--assumptions", nargs="*", default=[])
-    p_hp.add_argument("--evidence", nargs="*", default=[])
-    p_hp.add_argument("--next-actions", nargs="*", default=[])
-
-    # handoff-read
-    p_hr = sub.add_parser("handoff-read", help="Read structured handoff(s)")
-    add_common(p_hr)
-    p_hr.add_argument("--handoff-id", default=None)
-    p_hr.add_argument("--to-agent", default=None)
-    p_hr.add_argument("--limit", type=int, default=5)
-
-    # init
-    p_init = sub.add_parser("init", help="Scaffold MCP configs, agent rules, and CI template")
-    add_common(p_init)
-    p_init.add_argument("--force", action="store_true", help="Overwrite existing files")
-
-    # demo
     p_demo = sub.add_parser("demo", help="Run zero-config 2-agent worktree demo")
     p_demo.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
 
@@ -153,14 +118,49 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ver.add_argument("--token", type=int, required=True, help="Fencing token returned by claim")
     p_ver.add_argument("paths", nargs="+", help="Paths about to be committed")
 
-    p_mcp = sub.add_parser("mcp", help="Run stdio JSON-RPC 2.0 MCP server")
-    p_mcp.add_argument("--repo", default=".", help="Default repository root")
-    p_mcp.add_argument("--db", default=None, help="Optional custom SQLite DB path")
-
     return parser
 
 
+LITE_PRO_COMMANDS = ("mcp", "init", "handoff-publish", "handoff-read")
+LITE_PRO_OPTIONS = ("--markdown", "--sarif")
+LITE_PRO_URL = "https://meitzcraft7.gumroad.com/l/kzzui"
+
+
+def _lite_pro_refusal(argv):
+    """Lite: paid commands/options are names only; explain and exit 2."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    hit = None
+    if args and args[0] in LITE_PRO_COMMANDS:
+        hit = "'%s'" % args[0]
+    elif args and args[0] == "check-conflicts":
+        for a in args[1:]:
+            if a.split("=", 1)[0] in LITE_PRO_OPTIONS:
+                hit = "check-conflicts %s" % a.split("=", 1)[0]
+                break
+    if hit is None:
+        return None
+    sys.stderr.write("merge-lease: %s is part of MergeLease Pro: %s\n" % (hit, LITE_PRO_URL))
+    return 2
+
+
+def _lite_text_report(report):
+    """Lite: plain terminal summary of a conflict report (PR Markdown and SARIF are Pro)."""
+    summary = report.get("summary", {})
+    out = [
+        "MergeLease pre-merge check: %s" % str(report.get("status", "pass")).upper(),
+        "  worktrees checked: %s (dirty: %s)" % (summary.get("worktrees_checked", 0), summary.get("dirty_worktrees", 0)),
+        "  findings: %s (blocking: %s)" % (summary.get("total_findings", 0), summary.get("blocking_findings", 0)),
+    ]
+    for f in report.get("findings", []):
+        sym = (" " + str(f.get("symbol"))) if f.get("symbol") else ""
+        out.append("  [%s] %s %s%s: %s" % (f.get("rule_id"), f.get("severity"), f.get("file"), sym, f.get("message")))
+    return "\n".join(out)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    refusal = _lite_pro_refusal(argv)
+    if refusal is not None:
+        return refusal
     parser = _build_parser()
     try:
         args = parser.parse_args(argv)
@@ -182,35 +182,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     sys.stderr.write(f"verify: newer holder {n['agent_id']} token {n['fencing_token']} on {', '.join(n['files'])} (lease {n['lease_id']})\n")
             return 0 if res["ok"] else 1
 
-        if cmd == "mcp":
-            run_stdio_server(default_repo=args.repo, default_db=args.db)
-            return 0
-
         if cmd == "demo":
             res = run_demo()
             if args.as_json:
                 _print_json(res)
             else:
-                print("MergeLease v1.0.1 — Zero-Config Multi-Agent Demo")
+                print(f"MergeLease v{__version__} Lite — Zero-Config Multi-Agent Demo")
                 print(f"  1. Agent A claim: granted={res['step_1_claim_a_granted']} (token={res['step_1_fencing_token']})")
                 print(f"  2. Agent B overlapping claim: granted={res['step_2_overlapping_claim_b_granted']} (blocked by {res['step_2_conflict_rules']})")
                 print(f"  3. Agent B neighbor claim: granted={res['step_3_neighbor_claim_b_granted']} (warnings={res['step_3_blast_radius_warnings']})")
                 print(f"  4. Pre-merge semantic check: status={res['step_4_pre_merge_status']} (rules={res['step_4_detected_rules']}, findings={res['step_4_findings_count']})")
-                print(f"  5. Compact handoff {res['step_5_handoff_id']} (~{res['step_5_handoff_tokens']} tokens)")
-                print("---")
-                print(res["step_5_compact_preview"])
-            return 0
-
-        if cmd == "init":
-            res = scaffold_init_files(args.repo, force=args.force)
-            if args.as_json:
-                _print_json(res)
-            else:
-                print(f"Initialized MergeLease in {res['repo_root']}")
-                for f in res["created"]:
-                    print(f"  + created: {f}")
-                for f in res["skipped"]:
-                    print(f"  = skipped: {f}")
             return 0
 
         if cmd == "claim":
@@ -376,56 +357,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 db_path=args.db,
                 fail_on=args.fail_on,
             )
-            if args.markdown:
-                Path(args.markdown).write_text(render_markdown_report(report), encoding="utf-8")
-            if args.sarif:
-                Path(args.sarif).write_text(
-                    json.dumps(render_sarif_report(report), indent=2) + "\n",
-                    encoding="utf-8",
-                )
             if args.as_json:
                 _print_json(report)
             else:
-                print(render_markdown_report(report))
+                print(_lite_text_report(report))
             return 0 if report["status"] == "pass" else 1
-
-        if cmd == "handoff-publish":
-            res = publish_handoff(
-                repo_root=args.repo,
-                from_agent=args.from_agent,
-                to_agent=args.to_agent,
-                summary=args.summary,
-                changed_files=args.changed_files,
-                changed_symbols=args.changed_symbols,
-                open_assumptions=args.assumptions,
-                verification_evidence=args.evidence,
-                next_actions=args.next_actions,
-                db_path=args.db,
-            )
-            if args.as_json:
-                _print_json(res)
-            else:
-                print(res["compact_text"])
-                print(f"(~{res['estimated_tokens']} tokens)")
-            return 0
-
-        if cmd == "handoff-read":
-            res = read_handoff(
-                repo_root=args.repo,
-                handoff_id=args.handoff_id,
-                to_agent=args.to_agent,
-                limit=args.limit,
-                db_path=args.db,
-            )
-            if args.as_json:
-                _print_json(res)
-            else:
-                if not res["handoffs"]:
-                    print("No handoffs found.")
-                for item in res["handoffs"]:
-                    print(item["compact_text"])
-                    print(f"(~{item['estimated_tokens']} tokens)\n")
-            return 0
 
         parser.error(f"Unknown command: {cmd}")
         return 2

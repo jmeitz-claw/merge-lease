@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import io
-import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
@@ -16,9 +13,8 @@ from pathlib import Path
 from merge_lease.cli import main as cli_main
 from merge_lease.conflicts import check_semantic_conflicts, discover_worktrees
 from merge_lease.doctor import run_doctor
-from merge_lease.mcp_server import MergeLeaseMCPServer, run_stdio_server, read_frame
 from merge_lease.store import LeaseStore
-from merge_lease.symbols import analyze_source, compute_blast_radius
+from merge_lease.symbols import analyze_source
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -355,54 +351,8 @@ class TestWorktreeEdgeCases(unittest.TestCase):
             self.assertTrue(f["details"].get("remediation"))
 
 
-class TestMCPConflictErgonomics(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="ml-audit-mcp-"))
-        self.repo = self.tmp / "repo"
-        self.repo.mkdir()
-        (self.repo / "a.py").write_text("def f():\n    return 1\n", encoding="utf-8")
 
-    def tearDown(self) -> None:
-        shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def _call(self, srv: MergeLeaseMCPServer, idx: int, name: str, args: dict) -> dict:
-        return srv.handle_message(
-            {"jsonrpc": "2.0", "id": idx, "method": "tools/call", "params": {"name": name, "arguments": args}}
-        )
-
-    def test_denied_claim_sets_is_error_with_structured_holder_details(self) -> None:
-        srv = MergeLeaseMCPServer(default_repo=str(self.repo))
-        ok = self._call(srv, 1, "claim_scope", {"agent_id": "A", "files": ["a.py"]})
-        self.assertFalse(ok["result"]["isError"])
-        denied = self._call(srv, 2, "claim_scope", {"agent_id": "B", "files": ["a.py"]})
-        self.assertTrue(denied["result"]["isError"])
-        sc = denied["result"]["structuredContent"]
-        self.assertEqual(sc["error_code"], "MC001")
-        c = sc["conflicts"][0]
-        self.assertEqual(c["held_by_agent"], "A")
-        self.assertIn("held_by_expires_at", c)
-        self.assertEqual(c["symbols"], ["*"])
-
-        lid = ok["result"]["structuredContent"]["lease"]["lease_id"]
-        fr = self._call(srv, 3, "force_release_lease", {"lease_id": lid, "released_by": "lead"})
-        self.assertTrue(fr["result"]["structuredContent"]["ok"])
-        rc_claim = self._call(srv, 4, "claim_scope", {"agent_id": "B", "files": ["a.py"]})
-        self.assertTrue(rc_claim["result"]["structuredContent"]["granted"])
-
-    def test_new_tools_over_both_framings(self) -> None:
-        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
-        framed = f"Content-Length: {len(body)}\r\n\r\n".encode() + body
-        nd = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).encode() + b"\n"
-        out = io.BytesIO()
-        run_stdio_server(default_repo=str(self.repo), in_stream=io.BytesIO(framed + nd), out_stream=out)
-        out.seek(0)
-        p1, m1 = read_frame(out)
-        p2, m2 = read_frame(out)
-        self.assertEqual((m1, m2), ("lsp", "ndjson"))
-        for payload in (p1, p2):
-            names = {t["name"] for t in json.loads(payload)["result"]["tools"]}
-            self.assertIn("force_release_lease", names)
-            self.assertIn("reclaim_scope", names)
 
 
 if __name__ == "__main__":

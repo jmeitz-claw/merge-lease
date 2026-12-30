@@ -6,8 +6,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "merge-lease"
-version = "1.0.2"
-description = "Multi-agent symbol lock, AST blast-radius, pre-merge semantic conflict detector, and structured handoff MCP server"
+version = "1.1.0"
+description = "MergeLease Lite: multi-agent symbol lock, AST blast-radius and pre-merge semantic conflict detector (CLI)"
 license = "MIT"
 license-files = [
     "LICENSE",
@@ -48,7 +48,6 @@ content-type = "text/markdown"
 
 [project.scripts]
 merge-lease = "merge_lease.cli:main"
-merge-lease-mcp = "merge_lease.mcp_server:main"
 
 [project.urls]
 Homepage = "https://github.com/jmeitz-claw/merge-lease"

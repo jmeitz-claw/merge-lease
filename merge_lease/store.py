@@ -1,4 +1,4 @@
-"""Crash-proof atomic SQLite WAL lease and handoff store."""
+"""Crash-proof atomic SQLite WAL lease store."""
 
 from __future__ import annotations
 
@@ -1661,98 +1661,5 @@ class LeaseStore:
 
         return self._run_immediate_tx(_tx)
 
-    def insert_handoff(
-        self,
-        from_agent: str,
-        to_agent: str,
-        summary: str,
-        changed_files: Sequence[str],
-        changed_symbols: Sequence[str],
-        open_assumptions: Sequence[str],
-        verification_evidence: Sequence[str],
-        next_actions: Sequence[str],
-        now: Optional[float] = None,
-    ) -> Dict[str, Any]:
-        changed_files = reinterpret_paths_for_root(
-            self.requested_root, self.repo_root, list(changed_files)
-        )
-        norm_files = [normalize_repo_path(self.repo_root, f) for f in changed_files]
 
-        def _tx(conn: sqlite3.Connection) -> Dict[str, Any]:
-            ts = time.time() if now is None else float(now)
-            hid = f"ho_{uuid.uuid4().hex[:12]}"
-            conn.execute(
-                """
-                INSERT INTO handoffs (
-                    handoff_id, from_agent, to_agent, repo_root, summary,
-                    changed_files_json, changed_symbols_json, open_assumptions_json,
-                    verification_evidence_json, next_actions_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    hid,
-                    from_agent.strip(),
-                    to_agent.strip(),
-                    str(self.repo_root),
-                    summary.strip(),
-                    json.dumps(norm_files),
-                    json.dumps(list(changed_symbols)),
-                    json.dumps(list(open_assumptions)),
-                    json.dumps(list(verification_evidence)),
-                    json.dumps(list(next_actions)),
-                    ts,
-                ),
-            )
-            row = conn.execute(
-                "SELECT * FROM handoffs WHERE handoff_id = ?", (hid,)
-            ).fetchone()
-            return self._row_to_handoff(row)
 
-        return self._run_immediate_tx(_tx)
-
-    @staticmethod
-    def _row_to_handoff(row: sqlite3.Row) -> Dict[str, Any]:
-        return {
-            "handoff_id": row["handoff_id"],
-            "from_agent": row["from_agent"],
-            "to_agent": row["to_agent"],
-            "repo_root": row["repo_root"],
-            "summary": row["summary"],
-            "changed_files": json.loads(row["changed_files_json"]),
-            "changed_symbols": json.loads(row["changed_symbols_json"]),
-            "open_assumptions": json.loads(row["open_assumptions_json"]),
-            "verification_evidence": json.loads(row["verification_evidence_json"]),
-            "next_actions": json.loads(row["next_actions_json"]),
-            "created_at": float(row["created_at"]),
-        }
-
-    def query_handoffs(
-        self,
-        handoff_id: Optional[str] = None,
-        to_agent: Optional[str] = None,
-        limit: int = 5,
-    ) -> List[Dict[str, Any]]:
-        conn = self._connect()
-        try:
-            if handoff_id:
-                rows = conn.execute(
-                    "SELECT * FROM handoffs WHERE handoff_id = ? AND repo_root = ?",
-                    (handoff_id, str(self.repo_root)),
-                ).fetchall()
-            elif to_agent:
-                rows = conn.execute(
-                    """
-                    SELECT * FROM handoffs
-                    WHERE repo_root = ? AND (to_agent = ? OR to_agent = '*' OR to_agent = 'any')
-                    ORDER BY created_at DESC LIMIT ?
-                    """,
-                    (str(self.repo_root), to_agent.strip(), max(1, int(limit))),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT * FROM handoffs WHERE repo_root = ? ORDER BY created_at DESC LIMIT ?",
-                    (str(self.repo_root), max(1, int(limit))),
-                ).fetchall()
-            return [self._row_to_handoff(r) for r in rows]
-        finally:
-            conn.close()

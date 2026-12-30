@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0] - 2026-12-30
+
+### Changed
+- **Lite edition.** From 1.1.0 the free release is MergeLease Lite. It keeps the lease CLI (`claim`, `heartbeat`/`renew`, `release`, `force-release`, `reclaim`, `status`, `verify`), `blast-radius`, `check-conflicts` with a terminal summary or `--json`, `doctor`, `demo` and the pre-commit hook sample.
+- **Moved to MergeLease Pro:** the MCP server (`mcp`, `merge-lease-mcp`), the handoff bus (`handoff-publish`, `handoff-read`), PR-comment Markdown and SARIF output (`check-conflicts --markdown/--sarif`), and `init` scaffolding. These names now print a one-line note with the Pro link and exit 2.
+- `check-conflicts` without `--json` prints a plain terminal summary instead of the PR Markdown report.
+- `demo` no longer runs the handoff step. `doctor` no longer checks for the `merge-lease-mcp` entry point.
+- Versions up to 1.0.2 remain available unchanged on PyPI and GitHub.
+
 ## [1.0.2] - 2026-12-30
 
 ### Fixed

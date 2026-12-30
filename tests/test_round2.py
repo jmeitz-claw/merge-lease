@@ -1,14 +1,10 @@
-import json
 import os
-import sqlite3
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-from merge_lease.mcp_server import MergeLeaseMCPServer, TOOLS
 from merge_lease.store import LeaseStore, StoreEmptiedError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,67 +16,13 @@ def make_repo():
     return d
 
 
-def call(server, name, args):
-    return server._call_tool(name, args)
 
 
-class MCPParityTests(unittest.TestCase):
-    def test_verify_tool_listed(self):
-        self.assertIn("verify_fencing_token", {t["name"] for t in TOOLS})
 
-    def test_claim_returns_fencing_token_and_fold_key_mode(self):
-        d = make_repo()
-        srv = MergeLeaseMCPServer(default_repo=d)
-        a = call(srv, "claim_scope", {"agent_id": "A", "files": ["a/B.py"], "key_mode": "fold"})
-        self.assertTrue(a["granted"])
-        self.assertIsInstance(a["fencing_token"], int)
-        b = call(srv, "claim_scope", {"agent_id": "B", "files": ["a/b.py"], "key_mode": "fold"})
-        self.assertFalse(b["granted"])
-        c = call(srv, "claim_scope", {"agent_id": "C", "files": ["a/b.py"], "key_mode": "exact"})
-        self.assertTrue(c["granted"])
 
-    def test_invalid_key_mode_rejected(self):
-        srv = MergeLeaseMCPServer(default_repo=make_repo())
-        with self.assertRaises(ValueError):
-            call(srv, "claim_scope", {"agent_id": "A", "files": ["x.py"], "key_mode": "weird"})
 
-    def test_verify_tool_detects_newer_holder(self):
-        d = make_repo()
-        srv = MergeLeaseMCPServer(default_repo=d)
-        a = call(srv, "claim_scope", {"agent_id": "A", "files": ["v.py"], "ttl_sec": 1})
-        tok = a["fencing_token"]
-        self.assertTrue(call(srv, "verify_fencing_token", {"token": tok, "paths": ["v.py"]})["ok"])
-        time.sleep(1.2)
-        b = call(srv, "claim_scope", {"agent_id": "B", "files": ["v.py"]})
-        self.assertTrue(b["granted"])
-        self.assertGreater(b["fencing_token"], tok)
-        res = call(srv, "verify_fencing_token", {"token": tok, "paths": ["v.py"]})
-        self.assertFalse(res["ok"])
-        self.assertEqual(res["newer_holders"][0]["agent_id"], "B")
-        self.assertTrue(call(srv, "verify_fencing_token", {"token": b["fencing_token"], "paths": ["v.py"]})["ok"])
 
-    def test_reclaim_returns_new_token(self):
-        d = make_repo()
-        srv = MergeLeaseMCPServer(default_repo=d)
-        a = call(srv, "claim_scope", {"agent_id": "A", "files": ["r.py"], "ttl_sec": 1})
-        time.sleep(1.2)
-        r = call(srv, "reclaim_scope", {"lease_id": a["lease"]["lease_id"], "agent_id": "B"})
-        self.assertTrue(r["granted"])
-        self.assertGreater(r["fencing_token"], a["fencing_token"])
 
-    def test_reinit_via_mcp_after_deleted_db(self):
-        d = make_repo()
-        srv = MergeLeaseMCPServer(default_repo=d)
-        call(srv, "claim_scope", {"agent_id": "A", "files": ["d.py"]})
-        db = Path(d, ".merge-lease", "leases.db")
-        for suffix in ("", "-wal", "-shm"):
-            p = Path(str(db) + suffix)
-            if p.exists():
-                p.unlink()
-        with self.assertRaises(StoreEmptiedError):
-            call(srv, "list_leases", {})
-        res = call(srv, "claim_scope", {"agent_id": "B", "files": ["d.py"], "reinit": True})
-        self.assertTrue(res["granted"])
 
 
 class MarkerAdversarialTests(unittest.TestCase):

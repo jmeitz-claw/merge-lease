@@ -2,9 +2,25 @@
 
 **MergeLease keeps parallel AI coding agents from editing the same code and finds conflicts that Git would merge without reporting.**
 
-The full source is available in this repository under the MIT License. A packaged release ZIP is also **[available on Gumroad](https://meitzcraft7.gumroad.com/l/kzzui)** for a pay-what-you-want price starting at $9 (suggested $19), one-time.
+**MergeLease Lite** is the free edition, available here and on PyPI under the MIT License. **[MergeLease Pro](https://meitzcraft7.gumroad.com/l/kzzui)** adds the MCP server, the agent handoff bus, PR-comment Markdown and SARIF reports, and project scaffolding. MergeLease Pro is pay-what-you-want, starting at $9 (suggested $19), one-time.
 
 Python 3.9 or newer. Uses only the Python standard library.
+
+## Lite and Pro
+
+| Feature | Lite (free, this repository) | Pro ([Gumroad](https://meitzcraft7.gumroad.com/l/kzzui)) |
+| --- | --- | --- |
+| Lease CLI: `claim`, `heartbeat`/`renew`, `release`, `force-release`, `reclaim`, `status`, `verify` | Yes | Yes |
+| Symbol-level leases, fencing tokens, TTL reaping, path and symlink checks, fold key mode | Yes | Yes |
+| `blast-radius` and `check-conflicts` (`MC001`–`MC005`) with terminal summary, `--json` and exit codes | Yes | Yes |
+| `doctor` and `demo` | Yes | Yes |
+| Pre-commit hook sample (`hooks/pre-commit.sample`) | Yes | Yes |
+| MCP server (`merge-lease mcp`, `merge-lease-mcp`) with all coordination tools | Pro | Yes |
+| Agent handoff bus (`handoff-publish`, `handoff-read`) | Pro | Yes |
+| PR-comment Markdown and SARIF 2.1.0 reports (`check-conflicts --markdown`, `--sarif`) | Pro | Yes |
+| `init` scaffolding: MCP configs, agent rules, GitHub Actions workflow | Pro | Yes |
+
+If you run a Pro-only command or option, Lite prints a one-line note with the Pro link and exits with code 2. Lite and Pro use the same lease database format.
 
 ## Quick start
 
@@ -17,7 +33,7 @@ merge-lease demo
 
 Runs a built-in demo with two agents: one overlapping edit is blocked, and a conflicting function change is found before merging. Requires Git.
 
-![MergeLease terminal demo](https://raw.githubusercontent.com/jmeitz-claw/merge-lease/main/assets/merge-lease-terminal-demo.gif)
+![MergeLease terminal demo](assets/merge-lease-terminal-demo.gif)
 
 ## Install from GitHub
 
@@ -33,11 +49,11 @@ You can also run `pip install --no-deps .` in the extracted Gumroad download.
 
 ## Benchmark at a glance
 
-On 20 labeled parallel-agent scenarios built from pallets/click, MergeLease caught all 8 tested cross-worktree breakages that Git merged without reporting a conflict, with 0 false positives across 6 clean scenarios. The accuracy figures apply to this labeled test suite. See [BENCHMARK_OSS.md](https://github.com/jmeitz-claw/merge-lease/blob/main/BENCHMARK_OSS.md).
+On 20 labeled parallel-agent scenarios built from pallets/click, MergeLease caught all 8 tested cross-worktree breakages that Git merged without reporting a conflict, with 0 false positives across 6 clean scenarios. The accuracy figures apply to this labeled test suite. See [BENCHMARK_OSS.md](BENCHMARK_OSS.md).
 
 ## How MergeLease works
 
-MergeLease gives every agent an editor-agnostic MCP coordination layer:
+MergeLease gives every agent an editor-agnostic coordination layer, driven from the command line in Lite:
 
 1. **Atomic SQLite WAL Leasing (`claim_scope`, `heartbeat_lease`, `release_scope`, `list_leases`):**
    - `WAL` mode + explicit `BEGIN IMMEDIATE` transactions + monotonic `fencing_token` + automatic heartbeat TTL reaping so expired leases from crashed agents can be recovered.
@@ -53,20 +69,19 @@ MergeLease gives every agent an editor-agnostic MCP coordination layer:
      - `MC003` (high): Backward-incompatible function/method signature change (added required param, removed param, renamed/reordered param, removed `*args`/`**kwargs`) with active callers.
      - `MC004` (medium): Blast-radius dependency overlap between concurrent worktrees.
      - `MC005` (high): Stale/expired lease (crashed agent) or fencing-token violation.
-   - Outputs structured JSON, idempotent PR Markdown (`<!-- merge-lease-report -->`), and valid **SARIF 2.1.0**.
-4. **Compact Structured Agent Handoff Bus (`publish_handoff`, `read_handoff`):**
-   - Persists ~140–300 token structured handoff briefs in SQLite so Agent B picks up from Agent A without re-reading tens of thousands of tokens of raw source files.
+   - Outputs structured JSON or a terminal summary. PR Markdown and SARIF 2.1.0 reports are part of Pro.
+4. **Agent Handoff Bus (Pro):** compact structured handoff briefs are part of MergeLease Pro.
 5. **60-Second Drop-In Setup (`merge-lease init`):**
-   - Scaffolds MCP configs for Cursor and Claude Code, coordination rules (`.cursor/rules/merge-lease.mdc`, `CLAUDE_MERGE_LEASE.md`, `CODEX_PROMPT.md`), and a fork-safe GitHub Actions workflow (`ci-templates/merge-lease.yml`).
+   - Lite is driven from the command line, scripts and Git hooks. Pro adds `merge-lease init`, which scaffolds MCP configs, coordination rules and a GitHub Actions workflow.
 
 ## Install from the release wheel or set up a project
 
 ```bash
 # Alternative installation, from the extracted Gumroad download:
-pip install wheels/merge_lease-1.0.0-py3-none-any.whl
+pip install wheels/merge_lease-<version>-py3-none-any.whl
 
 # In the Git repository you want agents to work on:
-merge-lease init --repo .
+merge-lease doctor --repo .
 ```
 
 ## CLI Subcommands (`merge-lease`)
@@ -78,31 +93,13 @@ merge-lease init --repo .
 | `release` | Release an active lease |
 | `force-release` | Operator override: release a lease held by a crashed/abandoned agent (`--by`, `--reason`) |
 | `reclaim` | Take over an expired lease's scope with a new fencing token (`--force` for a still-active lease whose agent crashed) |
-| `doctor` | Check Python, git, coordination root, lease DB/WAL, expiring leases, gitignore, and MCP entry point |
+| `doctor` | Check Python, git, coordination root, lease DB/WAL, expiring leases, and gitignore |
 | `status` | List active (or all) leases after reaping expired ones |
 | `blast-radius` | Compute Python AST / JS-TS direct & transitive importers and symbol callers |
-| `check-conflicts` | Run `MC001`–`MC005` across git worktrees (JSON, Markdown, SARIF 2.1.0) |
-| `handoff-publish` | Publish a compact structured handoff brief |
-| `handoff-read` | Read handoff brief(s) by ID, target agent, or latest |
-| `init` | Scaffold MCP configs, agent rules, and CI workflow template |
+| `check-conflicts` | Run `MC001`–`MC005` across git worktrees (terminal summary or `--json`) |
 | `demo` | Run self-contained 2-agent git worktree demo |
-| `mcp` | Start the stdio JSON-RPC 2.0 MCP server |
 
 Exit codes: `0` clean/granted, `1` conflict/blocked, `2` CLI/config/input error.
-
-## MCP Server (`merge-lease-mcp`)
-
-Supports both `Content-Length` framing (any header order, strict bounds validation) and NDJSON framing over stdio with 10 tools:
-- `claim_scope`
-- `heartbeat_lease`
-- `force_release_lease`
-- `reclaim_scope`
-- `release_scope`
-- `list_leases`
-- `compute_blast_radius`
-- `check_semantic_conflicts`
-- `publish_handoff`
-- `read_handoff`
 
 ## Audit Hardening (skeptical-developer review)
 
@@ -110,8 +107,8 @@ Supports both `Content-Length` framing (any header order, strict bounds validati
 - **One lease DB per repository:** `--repo` may point at a subdirectory or a linked worktree; leases are stored in the main working tree's `.merge-lease/leases.db`, so agents in different worktrees see each other's leases.
 - **Worktree edge cases:** renames report both old and new paths, binary and non-UTF-8 files no longer crash the check, non-ASCII paths are read NUL-delimited, and detached HEADs get distinct labels.
 - **Languages:** Python (constants, type aliases, guarded definitions, nested classes), JS/TS (arrows with or without parentheses, generators, enums, consts, class methods, interfaces/types, re-exports) with per-symbol change detection so disjoint edits in one file do not raise `MC001`, plus best-effort declarations for Go, Rust, Java, Ruby and similar languages.
-- **Actionable conflicts:** a denied claim names the holder, lease, fencing token, overlapping symbols, when the lease expires, and a remediation. Over MCP a denied claim returns `isError: true` with `structuredContent` intact. Both `Content-Length` and NDJSON framing are supported.
-- **Onboarding:** `merge-lease doctor` verifies the setup; `merge-lease init` also writes `.merge-lease/.gitignore`.
+- **Actionable conflicts:** a denied claim names the holder, lease, fencing token, overlapping symbols, when the lease expires, and a remediation.
+- **Onboarding:** `merge-lease doctor` verifies the setup; add `.merge-lease/` to `.gitignore` so the lease database is not committed.
 
 ## Real-World OSS Benchmark
 
@@ -122,7 +119,7 @@ Benchmarked on **`pallets/click`** (`fb0a8e1`, 145 source files, real `git workt
 - **SQLite WAL 16-process OS contention stress test:** 80 concurrent claims (5 rounds × 16 processes), **0 errors**, strictly 1 winner/round, `1.58 ms` p50 / `8.74 ms` p95 claim latency
 - **Handoff token efficiency:** `143` tokens vs `57,215` raw changed-file tokens (**99.75% reduction**)
 
-See [BENCHMARK_OSS.md](https://github.com/jmeitz-claw/merge-lease/blob/main/BENCHMARK_OSS.md) for full reproducible methodology and per-scenario results.
+See [BENCHMARK_OSS.md](BENCHMARK_OSS.md) for full reproducible methodology and per-scenario results.
 
 ## Related tools
 
@@ -147,4 +144,4 @@ See [BENCHMARK_OSS.md](https://github.com/jmeitz-claw/merge-lease/blob/main/BENC
 
 ## License
 
-MIT License. You may use, modify, and redistribute MergeLease under the MIT terms in [LICENSE](https://github.com/jmeitz-claw/merge-lease/blob/main/LICENSE).
+MIT License. You may use, modify, and redistribute MergeLease under the MIT terms in [LICENSE](LICENSE).

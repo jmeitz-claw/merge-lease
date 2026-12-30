@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any, Dict
 
 from merge_lease.conflicts import check_semantic_conflicts
-from merge_lease.handoff import publish_handoff, read_handoff
 from merge_lease.store import LeaseStore
 
 
@@ -108,20 +107,6 @@ def run_demo() -> Dict[str, Any]:
             fail_on="high",
         )
 
-        # 5. Agent A publishes compact handoff -> Agent B reads it
-        pub = publish_handoff(
-            repo_root=repo,
-            from_agent="claude-code-a",
-            to_agent="cursor-agent-b",
-            summary="Added required currency param to calculate_total; update checkout.py caller.",
-            changed_files=["pricing.py"],
-            changed_symbols=["pricing.py::calculate_total"],
-            open_assumptions=["Default currency in checkout should be USD"],
-            verification_evidence=["AST conflict check flagged MC003 on checkout.py"],
-            next_actions=["Pass currency='USD' in build_receipt()"],
-        )
-        got = read_handoff(repo_root=repo, to_agent="cursor-agent-b", limit=1)
-
         # Release leases cleanly
         store.release_scope(claim_a["lease"]["lease_id"], "claude-code-a")
         store.release_scope(claim_b_ok["lease"]["lease_id"], "cursor-agent-b")
@@ -141,10 +126,6 @@ def run_demo() -> Dict[str, Any]:
                 {f["rule_id"] for f in conflict_report["findings"]}
             ),
             "step_4_findings_count": len(conflict_report["findings"]),
-            "step_5_handoff_id": pub["handoff"]["handoff_id"],
-            "step_5_handoff_tokens": pub["estimated_tokens"],
-            "step_5_handoff_read_count": got["count"],
-            "step_5_compact_preview": pub["compact_text"],
         }
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -1,7 +1,6 @@
 import math
 import tempfile
 import unittest
-from pathlib import Path
 
 from merge_lease.store import LeaseError, LeaseStore
 
