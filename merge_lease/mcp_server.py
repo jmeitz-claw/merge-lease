@@ -31,6 +31,8 @@ TOOLS: List[Dict[str, Any]] = [
                 "ttl_sec": {"type": "number", "default": 900},
                 "worktree": {"type": "string"},
                 "allow_blast_radius_overlap": {"type": "boolean", "default": True},
+                "key_mode": {"type": "string", "enum": ["auto", "exact", "fold"], "description": "Lease key comparison mode"},
+                "reinit": {"type": "boolean", "default": False, "description": "Start a fresh store if the DB is missing or empty while the high-water marker says leases existed"},
             },
             "required": ["agent_id", "files"],
         },
@@ -93,6 +95,21 @@ TOOLS: List[Dict[str, Any]] = [
                 "repo_root": {"type": "string"},
             },
             "required": ["lease_id", "agent_id"],
+        },
+    },
+    {
+        "name": "verify_fencing_token",
+        "description": "Check that a fencing token is still current for paths; fails if a newer holder exists.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "token": {"type": "integer", "description": "Fencing token returned by claim_scope"},
+                "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                "repo_root": {"type": "string"},
+                "key_mode": {"type": "string", "enum": ["auto", "exact", "fold"]},
+                "reinit": {"type": "boolean", "default": False},
+            },
+            "required": ["token", "paths"],
         },
     },
     {
@@ -166,6 +183,23 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
 ]
+
+
+
+def _key_mode(args):
+    v = args.get("key_mode")
+    if v is None:
+        return None
+    if not isinstance(v, str) or v.lower() not in ("auto", "exact", "fold"):
+        raise ValueError("key_mode must be one of auto, exact, fold")
+    return v.lower()
+
+
+def _reinit(args):
+    v = args.get("reinit", False)
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes")
+    return bool(v)
 
 
 class FramingError(ValueError):
@@ -248,7 +282,7 @@ class MergeLeaseMCPServer:
         if name == "claim_scope":
             if "agent_id" not in args or "files" not in args:
                 raise ValueError("claim_scope requires 'agent_id' and 'files'")
-            store = LeaseStore(repo, db_path=db)
+            store = LeaseStore(repo, db_path=db, key_mode=_key_mode(args), reinit=_reinit(args))
             return store.claim_scope(
                 agent_id=str(args["agent_id"]),
                 files=list(args["files"]),
@@ -262,7 +296,7 @@ class MergeLeaseMCPServer:
         if name == "heartbeat_lease":
             if "lease_id" not in args or "agent_id" not in args:
                 raise ValueError("heartbeat_lease requires 'lease_id' and 'agent_id'")
-            store = LeaseStore(repo, db_path=db)
+            store = LeaseStore(repo, db_path=db, key_mode=_key_mode(args), reinit=_reinit(args))
             return store.heartbeat_lease(
                 lease_id=str(args["lease_id"]),
                 agent_id=str(args["agent_id"]),
@@ -273,7 +307,7 @@ class MergeLeaseMCPServer:
         if name == "release_scope":
             if "lease_id" not in args or "agent_id" not in args:
                 raise ValueError("release_scope requires 'lease_id' and 'agent_id'")
-            store = LeaseStore(repo, db_path=db)
+            store = LeaseStore(repo, db_path=db, key_mode=_key_mode(args), reinit=_reinit(args))
             return store.release_scope(
                 lease_id=str(args["lease_id"]),
                 agent_id=str(args["agent_id"]),
@@ -283,7 +317,7 @@ class MergeLeaseMCPServer:
         if name == "force_release_lease":
             if "lease_id" not in args or not args.get("released_by"):
                 raise ValueError("force_release_lease requires 'lease_id' and 'released_by'")
-            store = LeaseStore(repo, db_path=db)
+            store = LeaseStore(repo, db_path=db, key_mode=_key_mode(args), reinit=_reinit(args))
             return store.force_release(
                 lease_id=str(args["lease_id"]),
                 released_by=str(args["released_by"]),
@@ -293,7 +327,7 @@ class MergeLeaseMCPServer:
         if name == "reclaim_scope":
             if "lease_id" not in args or "agent_id" not in args:
                 raise ValueError("reclaim_scope requires 'lease_id' and 'agent_id'")
-            store = LeaseStore(repo, db_path=db)
+            store = LeaseStore(repo, db_path=db, key_mode=_key_mode(args), reinit=_reinit(args))
             return store.reclaim_scope(
                 lease_id=str(args["lease_id"]),
                 agent_id=str(args["agent_id"]),
@@ -303,8 +337,16 @@ class MergeLeaseMCPServer:
                 force=bool(args.get("force", False)),
             )
 
+        if name == "verify_fencing_token":
+            if "token" not in args or not args.get("paths"):
+                raise ValueError("verify_fencing_token requires 'token' and non-empty 'paths'")
+            store = LeaseStore(repo, db_path=db, key_mode=_key_mode(args), reinit=_reinit(args))
+            res = store.verify_token(int(args["token"]), list(args["paths"]))
+            res["fencing_token"] = int(args["token"])
+            return res
+
         if name == "list_leases":
-            store = LeaseStore(repo, db_path=db)
+            store = LeaseStore(repo, db_path=db, key_mode=_key_mode(args), reinit=_reinit(args))
             return store.list_leases(include_expired=bool(args.get("include_expired", False)))
 
         if name == "compute_blast_radius":

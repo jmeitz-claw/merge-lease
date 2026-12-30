@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.0.2] - 2026-12-30
+
+### Fixed
+- **Startup race in the high-water check (hotfix).** When many processes opened a new store at the same moment, the startup tamper check copied the DB file and its WAL separately. If another process closed its connection and checkpointed between the two copies, the copy paired an old main file with a reset WAL, so the DB counter read back stale (for example 0 while the marker said 1) and the process refused to start with `StoreEmptiedError`. This reproduced reliably on macOS with Python 3.9. The check now reads the DB counter through SQLite in one read transaction, so it always sees a consistent snapshot. If the counter still looks behind, the check re-reads the DB, marker and git ref while holding the write lock before failing closed, and a DB that another writer is still initializing is not treated as emptied. Tamper detection is unchanged: deleting the DB plus the marker still fails closed with exit 2. Added `tests/test_hotfix_startup_race.py`, which forces the interleaving deterministically.
+
+### Fixed
+- **NaN, infinite and oversized TTLs.** `claim --ttl nan` failed with a SQLite NOT NULL error, and `--ttl inf` (or a value that overflows to infinity) granted a lease that never expired, so a crashed holder blocked the scope forever. `claim`, `reclaim`, `heartbeat`/`renew` and the matching MCP tools now reject non-finite TTLs and TTLs over 7 days with a clear error (exit 2). Finite TTLs up to 7 days are unchanged.
+
+### Added
+- **Filesystem-aware lease keys (round 1).** `--key-mode auto|exact|fold` (also `MERGE_LEASE_KEY_MODE` or `key_mode` in `.merge-lease/config.json`). `auto` probes the store directory with temp files; `fold` compares paths by NFC normalization and case folding, so `a/B.py` and `a/b.py`, and NFC and NFD spellings, conflict. Existing leases are never rewritten; `status` in fold mode reports active leases that collide only under folding instead of merging them.
+- **Fencing verification (round 1).** `merge-lease verify --token N <paths>` exits 1 when an active lease with a newer fencing token overlaps the paths. A sample hook is in `hooks/pre-commit.sample`.
+- **MCP parity (round 2).** MCP tools accept `key_mode` and `reinit`. New `verify_fencing_token` tool. Claim and reclaim results include the fencing token.
+
+### Fixed
+- **Emptied lease store (round 1).** A sidecar high-water marker `leases.db.hwm` is written atomically. If the DB is missing or zero bytes while the marker says leases were issued, commands exit 2 with a recovery hint unless `--reinit` is passed. A fresh repo is unaffected.
+- **Corrupt marker (round 2).** A marker that exists but cannot be parsed is treated as evidence that leases existed, so a missing or empty DB fails closed instead of starting fresh.
+- **Fencing tokens after `--reinit` (round 2).** A reinitialized store starts its fencing counter at the marker high-water mark, so tokens are not reused.
+- **Read-only store directory (round 2).** If the key-mode probe cannot write, `auto` falls back to `fold`. An existing DB in a read-only directory is opened read-only, so `status` and `verify` work instead of failing with "attempt to write a readonly database".
+- **Claim performance (round 1).** Claims and reclaims look up candidate leases through a `lease_files` index instead of scanning and decoding every active lease.
+
+### Added
+- **Tamper-evident high-water mark (round 3).** The high-water fencing counter is mirrored into the git ref `refs/mergelease/hw`. On startup the DB counter, the marker file and the ref are compared, and the command fails closed (exit 2) if the marker or the ref is ahead of the DB, unless `--reinit` is passed. Deleting or zeroing the marker together with the DB is now detected through the ref. Deleting all three sources is still undetectable, and outside a git repository only the DB and marker are checked.
+
+### Fixed
+- **Verify follows renames (round 3).** When a checked path is the target of a rename (uncommitted, staged, or in recent history), `verify` and `verify_fencing_token` also check the lease on the old name, and report the mapping in `renames`.
+- **Read-only WAL reads (round 3).** In a read-only store directory, the DB and its WAL are copied to a temporary directory and read from the copy, so committed changes still in the WAL are visible. If the copy fails, JSON output includes a `stale-read` warning.
+
+### Changed
+- **Packaging (round 3).** `hooks/pre-commit.sample` is included in the sdist and installed from the wheel under `share/merge-lease/hooks/`.
+
 ## [1.0.1] - 2026-12-28
 
 - Published to PyPI as `merge-lease`.

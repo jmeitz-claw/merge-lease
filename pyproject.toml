@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "merge-lease"
-version = "1.0.1"
+version = "1.0.2"
 description = "Multi-agent symbol lock, AST blast-radius, pre-merge semantic conflict detector, and structured handoff MCP server"
 license = "MIT"
 license-files = [
@@ -65,3 +65,6 @@ where = [
 include = [
     "merge_lease*",
 ]
+
+[tool.setuptools.data-files]
+"share/merge-lease/hooks" = ["hooks/pre-commit.sample"]

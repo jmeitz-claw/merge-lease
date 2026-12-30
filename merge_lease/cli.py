@@ -38,6 +38,8 @@ def _build_parser() -> argparse.ArgumentParser:
     def add_common(p: argparse.ArgumentParser) -> None:
         p.add_argument("--repo", default=".", help="Path to git repository root")
         p.add_argument("--db", default=None, help="Optional custom SQLite DB path")
+        p.add_argument("--key-mode", choices=["auto", "exact", "fold"], default=None, help="Lease key comparison: auto (probe filesystem), exact, or fold case and Unicode normalization")
+        p.add_argument("--reinit", action="store_true", help="Start a fresh lease store even if the DB is missing or empty while the high-water marker says leases existed")
         p.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
 
     # claim
@@ -146,6 +148,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_demo.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
 
     # mcp
+    p_ver = sub.add_parser("verify", help="Check a fencing token is still current for paths (pre-commit hook)")
+    add_common(p_ver)
+    p_ver.add_argument("--token", type=int, required=True, help="Fencing token returned by claim")
+    p_ver.add_argument("paths", nargs="+", help="Paths about to be committed")
+
     p_mcp = sub.add_parser("mcp", help="Run stdio JSON-RPC 2.0 MCP server")
     p_mcp.add_argument("--repo", default=".", help="Default repository root")
     p_mcp.add_argument("--db", default=None, help="Optional custom SQLite DB path")
@@ -162,6 +169,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     try:
         cmd = args.command
+
+        if cmd == "verify":
+            store = LeaseStore(args.repo, db_path=args.db, key_mode=getattr(args, "key_mode", None), reinit=getattr(args, "reinit", False))
+            res = store.verify_token(args.token, args.paths)
+            if args.as_json:
+                _print_json(res)
+            elif res["ok"]:
+                print(f"verify: token {args.token} is current for {', '.join(res['files'])}")
+            else:
+                for n in res["newer_holders"]:
+                    sys.stderr.write(f"verify: newer holder {n['agent_id']} token {n['fencing_token']} on {', '.join(n['files'])} (lease {n['lease_id']})\n")
+            return 0 if res["ok"] else 1
 
         if cmd == "mcp":
             run_stdio_server(default_repo=args.repo, default_db=args.db)
@@ -195,7 +214,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0
 
         if cmd == "claim":
-            store = LeaseStore(args.repo, db_path=args.db)
+            store = LeaseStore(args.repo, db_path=args.db, key_mode=getattr(args, "key_mode", None), reinit=getattr(args, "reinit", False))
             res = store.claim_scope(
                 agent_id=args.agent,
                 files=args.files,
@@ -224,7 +243,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0 if res["granted"] else 1
 
         if cmd in ("heartbeat", "renew"):
-            store = LeaseStore(args.repo, db_path=args.db)
+            store = LeaseStore(args.repo, db_path=args.db, key_mode=getattr(args, "key_mode", None), reinit=getattr(args, "reinit", False))
             res = store.heartbeat_lease(
                 lease_id=args.lease_id,
                 agent_id=args.agent,
@@ -241,7 +260,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0 if res["ok"] else 1
 
         if cmd == "release":
-            store = LeaseStore(args.repo, db_path=args.db)
+            store = LeaseStore(args.repo, db_path=args.db, key_mode=getattr(args, "key_mode", None), reinit=getattr(args, "reinit", False))
             res = store.release_scope(
                 lease_id=args.lease_id,
                 agent_id=args.agent,
@@ -257,7 +276,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0 if res["ok"] else 1
 
         if cmd == "force-release":
-            store = LeaseStore(args.repo, db_path=args.db)
+            store = LeaseStore(args.repo, db_path=args.db, key_mode=getattr(args, "key_mode", None), reinit=getattr(args, "reinit", False))
             res = store.force_release(args.lease_id, released_by=args.released_by, reason=args.reason)
             if args.as_json:
                 _print_json(res)
@@ -270,7 +289,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0 if res["ok"] else 1
 
         if cmd == "reclaim":
-            store = LeaseStore(args.repo, db_path=args.db)
+            store = LeaseStore(args.repo, db_path=args.db, key_mode=getattr(args, "key_mode", None), reinit=getattr(args, "reinit", False))
             res = store.reclaim_scope(
                 lease_id=args.lease_id,
                 agent_id=args.agent,
@@ -307,8 +326,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 1 if res["status"] == "fail" else 0
 
         if cmd == "status":
-            store = LeaseStore(args.repo, db_path=args.db)
+            store = LeaseStore(args.repo, db_path=args.db, key_mode=getattr(args, "key_mode", None), reinit=getattr(args, "reinit", False))
             res = store.list_leases(include_expired=args.include_expired)
+            collisions = store.fold_collisions() if store.fold else []
+            if collisions:
+                res["fold_collisions"] = collisions
+                if not args.as_json:
+                    for c in collisions:
+                        sys.stderr.write("warning: active leases collide under folded key %s: %s (not merged; release or let expire before relying on fold mode)\n" % (c["folded_key"], ", ".join(i["lease_id"] + " " + i["file"] for i in c["leases"])))
             if args.as_json:
                 _print_json(res)
             else:

@@ -17,7 +17,7 @@ merge-lease demo
 
 Runs a built-in demo with two agents: one overlapping edit is blocked, and a conflicting function change is found before merging. Requires Git.
 
-![MergeLease terminal demo](assets/merge-lease-terminal-demo.gif)
+![MergeLease terminal demo](https://raw.githubusercontent.com/jmeitz-claw/merge-lease/main/assets/merge-lease-terminal-demo.gif)
 
 ## Install from GitHub
 
@@ -33,7 +33,7 @@ You can also run `pip install --no-deps .` in the extracted Gumroad download.
 
 ## Benchmark at a glance
 
-On 20 labeled parallel-agent scenarios built from pallets/click, MergeLease caught all 8 tested cross-worktree breakages that Git merged without reporting a conflict, with 0 false positives across 6 clean scenarios. The accuracy figures apply to this labeled test suite. See [BENCHMARK_OSS.md](BENCHMARK_OSS.md).
+On 20 labeled parallel-agent scenarios built from pallets/click, MergeLease caught all 8 tested cross-worktree breakages that Git merged without reporting a conflict, with 0 false positives across 6 clean scenarios. The accuracy figures apply to this labeled test suite. See [BENCHMARK_OSS.md](https://github.com/jmeitz-claw/merge-lease/blob/main/BENCHMARK_OSS.md).
 
 ## How MergeLease works
 
@@ -122,7 +122,7 @@ Benchmarked on **`pallets/click`** (`fb0a8e1`, 145 source files, real `git workt
 - **SQLite WAL 16-process OS contention stress test:** 80 concurrent claims (5 rounds × 16 processes), **0 errors**, strictly 1 winner/round, `1.58 ms` p50 / `8.74 ms` p95 claim latency
 - **Handoff token efficiency:** `143` tokens vs `57,215` raw changed-file tokens (**99.75% reduction**)
 
-See [BENCHMARK_OSS.md](BENCHMARK_OSS.md) for full reproducible methodology and per-scenario results.
+See [BENCHMARK_OSS.md](https://github.com/jmeitz-claw/merge-lease/blob/main/BENCHMARK_OSS.md) for full reproducible methodology and per-scenario results.
 
 ## Related tools
 
@@ -147,4 +147,4 @@ See [BENCHMARK_OSS.md](BENCHMARK_OSS.md) for full reproducible methodology and p
 
 ## License
 
-MIT License. You may use, modify, and redistribute MergeLease under the MIT terms in [LICENSE](LICENSE).
+MIT License. You may use, modify, and redistribute MergeLease under the MIT terms in [LICENSE](https://github.com/jmeitz-claw/merge-lease/blob/main/LICENSE).

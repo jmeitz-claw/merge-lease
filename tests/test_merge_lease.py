@@ -483,7 +483,7 @@ class TestHandoffInitDemoCLIAndMCP(unittest.TestCase):
         p2, m2 = read_frame(out)
         self.assertEqual(m2, "ndjson")
         r2 = json.loads(p2.decode("utf-8"))
-        self.assertEqual(len(r2["result"]["tools"]), 10)
+        self.assertEqual(len(r2["result"]["tools"]), 11)
         self.assertEqual({t["name"] for t in r2["result"]["tools"]}, {t["name"] for t in TOOLS})
 
         p3, _ = read_frame(out)

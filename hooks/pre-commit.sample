@@ -1,0 +1,10 @@
+#!/bin/sh
+# Sample pre-commit hook: refuse a commit if a newer holder has leased any staged path.
+# Set MERGE_LEASE_TOKEN to the fencing token returned by `merge-lease claim`.
+[ -z "$MERGE_LEASE_TOKEN" ] && exit 0
+paths=$(git diff --cached --name-only --diff-filter=ACMRD)
+[ -z "$paths" ] && exit 0
+merge-lease verify --token "$MERGE_LEASE_TOKEN" $paths || {
+  echo "merge-lease: a newer holder owns a staged path; pull and re-claim before committing" >&2
+  exit 1
+}
