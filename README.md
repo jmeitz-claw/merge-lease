@@ -114,10 +114,10 @@ Exit codes: `0` clean/granted, `1` conflict/blocked, `2` CLI/config/input error.
 
 Benchmarked on **`pallets/click`** (`fb0a8e1`, 145 source files, real `git worktree` checkouts) across 20 labeled multi-agent scenarios:
 - **Clean parallel worktrees (6/6):** **0.0% false positives**
-- **Semantic conflicts & lease violations (14/14):** **1.0000 Precision, 1.0000 Recall, 1.0000 F1** (20/20 exact rule matches, 20/20 valid SARIF 2.1.0)
+- **Semantic conflicts & lease violations (14/14):** **1.0000 Precision, 1.0000 Recall, 1.0000 F1** (20/20 exact rule matches, 20/20 valid SARIF 2.1.0) (SARIF output is part of Pro)
 - **Silent `git merge` breakages caught pre-merge:** **8/8 (100%)** — cases where `git merge-tree` cleanly auto-merged textually while silently breaking callers
 - **SQLite WAL 16-process OS contention stress test:** 80 concurrent claims (5 rounds × 16 processes), **0 errors**, strictly 1 winner/round, `1.58 ms` p50 / `8.74 ms` p95 claim latency
-- **Handoff token efficiency:** `143` tokens vs `57,215` raw changed-file tokens (**99.75% reduction**)
+- **Handoff token efficiency (Pro):** `143` tokens vs `57,215` raw changed-file tokens (**99.75% reduction**)
 
 See [BENCHMARK_OSS.md](BENCHMARK_OSS.md) for full reproducible methodology and per-scenario results.
 
